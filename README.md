@@ -32,3 +32,14 @@ identical at every resolution; the memory needed for an export does not depend o
 | `Renderer.java` | Multi-threaded rendering, PNG and TIFF writers |
 | `Studio.java` | Preview thread, export, JSON sidecar |
 | `Controls.pde` | ControlP5 control window |
+
+## License
+
+Copyright (C) 2026 H3153nb3rg
+
+PaperBloom is free software: you can redistribute it and/or modify it under the terms of the
+GNU Lesser General Public License, version 3, as published by the Free Software Foundation.
+It is distributed without any warranty. See [COPYING.LESSER](COPYING.LESSER) for the license and
+[COPYING](COPYING) for the GNU GPL version 3, which it builds on.
+
+SPDX-License-Identifier: LGPL-3.0-only
