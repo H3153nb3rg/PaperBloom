@@ -1,0 +1,34 @@
+# PaperBloom
+
+Generative paper relief for fine art prints. Processing 4 (Java mode) plus the ControlP5 library.
+
+1. Install ControlP5: Sketch > Import Library > Manage Libraries, search for `ControlP5`.
+2. Keep all files in a folder named `PaperBloom` and open `PaperBloom.pde`.
+3. Run the sketch. Preview and controls open in two windows.
+4. Choose PNG and/or TIFF and press **Export**. Files go to `output/` unless you pick another folder.
+
+Keys in the preview window: `n` new composition, `r` randomize style, `c` new color seed,
+`e` export or cancel, `g` show the control window, `o` overview on/off, `0` reset placement.
+
+Mouse in the preview window: drag a rosette or wheel to move it, drag the background (or use the
+right button anywhere) to shift the picture, wheel to zoom, Shift + wheel to zoom one element.
+Zoom, shift and placement are part of the picture and of the export. **Overview** only widens the
+preview; the white frame marks the printed page. A new composition seed clears manual placement.
+
+Each export writes a JSON sidecar with all parameters, output data and the resolved colors.
+Seeds, dpi and custom sizes are text fields; they apply on Enter or when the field loses focus.
+Closing the control window only hides it.
+
+**Load JSON** restores the exact picture. Because it is computed per sample, the motif is
+identical at every resolution; the memory needed for an export does not depend on the page height.
+
+| File | Purpose |
+| --- | --- |
+| `Params.java` | Parameter registry, drives GUI and JSON |
+| `Palette.java` | Presets, OKLCH harmonies, tonal ramps |
+| `View.java` | Zoom, shift and overview mapping |
+| `Scene.java` | Composition, shadows, background, noise |
+| `Rosette.java`, `Wheel.java`, `Ribbon.java`, `Arc.java` | Picture elements |
+| `Renderer.java` | Multi-threaded rendering, PNG and TIFF writers |
+| `Studio.java` | Preview thread, export, JSON sidecar |
+| `Controls.pde` | ControlP5 control window |

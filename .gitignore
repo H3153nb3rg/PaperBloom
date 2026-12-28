@@ -1,0 +1,8 @@
+# Exported images and sidecars
+output/
+*.part
+
+# Processing exports
+windows-amd64/
+linux-*/
+macos-*/
