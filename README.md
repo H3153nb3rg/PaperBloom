@@ -32,6 +32,7 @@ identical at every resolution; the memory needed for an export does not depend o
 | `Renderer.java` | Multi-threaded rendering, PNG and TIFF writers |
 | `Studio.java` | Preview thread, export, JSON sidecar |
 | `Controls.pde` | G4P control window |
+| `TrackSlider.java`, `ClickList.java` | G4P slider and drop-down list with larger click areas |
 
 ## License
 

@@ -14,7 +14,7 @@ public class SettingsWindow implements Studio.Listener {
 
   /** Slider plus the value it shows. */
   class SliderRow {
-    GSlider widget;
+    TrackSlider widget;
     String key;                               // parameter, or null for special sliders
     String page;
     int y;
@@ -36,13 +36,13 @@ public class SettingsWindow implements Studio.Listener {
   final ArrayList<Float> tabX = new ArrayList<Float>(), tabW = new ArrayList<Float>();
   final ArrayList<SliderRow> sliders = new ArrayList<SliderRow>();
   final ArrayList<RowLabel> labels = new ArrayList<RowLabel>();
-  final HashMap<String, GDropList> lists = new HashMap<String, GDropList>();
+  final HashMap<String, ClickList> lists = new HashMap<String, ClickList>();
   final HashMap<String, GTextField> fields = new HashMap<String, GTextField>();
   final HashMap<String, String> committed = new HashMap<String, String>();   // last applied field text
   final HashMap<String, GButton> buttons = new HashMap<String, GButton>();
   final SliderRow[] hsb = new SliderRow[3];
   final SliderRow[][] place = new SliderRow[2][3];  // [rosette, wheel][x, y, zoom] of the selected element
-  final GDropList[] select = new GDropList[2];
+  final ClickList[] select = new ClickList[2];
   SliderRow overview;
   GCheckbox png, tiff;
   String page = "Composition";
@@ -128,7 +128,7 @@ public class SettingsWindow implements Studio.Listener {
     s.y = y;
     s.step = step;
     s.shown = (float) v;
-    s.widget = new GSlider(window, FIELD_X, y, SLIDER_W, BOX_H, 10);
+    s.widget = new TrackSlider(window, FIELD_X, y, SLIDER_W, BOX_H, 10);
     s.widget.setLimits((float) v, (float) lo, (float) hi);
     s.widget.setNumberFormat(G4P.DECIMAL, 2);
     s.widget.setShowValue(false);
@@ -148,9 +148,11 @@ public class SettingsWindow implements Studio.Listener {
     if (seed) pages.get(pageName).add(addButton("new_" + key, "New", FIELD_X + FIELD_W - 74, y, 74));
   }
 
-  GDropList addDropList(String[] items, String pageName, int y) {
-    // The height covers the closed row plus all entries, so no scroll bar is needed
-    GDropList l = new GDropList(window, FIELD_X, y, FIELD_W, BOX_H * (items.length + 1), items.length);
+  ClickList addDropList(String[] items, String pageName, int y) {
+    // The height covers the closed row plus all entries, so no scroll bar is needed.
+    // G4P always reserves room for at least three entries.
+    int rows = Math.max(3, items.length);
+    ClickList l = new ClickList(window, FIELD_X, y, FIELD_W, BOX_H * (rows + 1), rows, 20);
     l.setItems(items, 0);
     l.addEventHandler(this, "listEvent");
     pages.get(pageName).add(l);
@@ -290,7 +292,7 @@ public class SettingsWindow implements Studio.Listener {
     if (e == GEvent.CLICKED) showPage(tabNames.get(tabs.indexOf(b)));
   }
 
-  public void sliderEvent(GSlider w, GEvent e) {
+  public void sliderEvent(TrackSlider w, GEvent e) {
     SliderRow s = null;
     for (SliderRow r : sliders) if (r.widget == w) s = r;
     if (s == null) return;
@@ -320,7 +322,7 @@ public class SettingsWindow implements Studio.Listener {
     }
   }
 
-  public void listEvent(GDropList l, GEvent e) {
+  public void listEvent(ClickList l, GEvent e) {
     if (updating) return;
     int index = l.getSelectedIndex();
     for (int type = 0; type < 2; type++) if (l == select[type]) {
