@@ -1,140 +1,111 @@
 /**
- * Control window built with ControlP5. All widgets are generated from the
- * registry in Params.java. ControlP5 is not thread safe, so widgets are only
- * touched from this window's own draw loop; other threads set request flags.
+ * Control window built with G4P. All widgets are generated from the registry in
+ * Params.java. Widgets are only touched from the control window's own thread;
+ * other threads set request flags that are handled in drawWindow().
+ *
+ * The class and all handlers must stay public, because G4P calls them by name.
  */
- 
- import java.util.LinkedHashMap;
- 
-public class SettingsWindow extends PApplet implements Studio.Listener {
-  static final int LABEL_X = 14, FIELD_X = 210, FIELD_W = 290, ROW_H = 30, BOX_H = 20, TOP = 46;
+import g4p_controls.*;
+import java.util.LinkedHashMap;
 
-  ControlP5 cp5;
+public class SettingsWindow implements Studio.Listener {
+  static final int WIN_W = 560, WIN_H = 660;
+  static final int LABEL_X = 16, FIELD_X = 210, FIELD_W = 332, SLIDER_W = 270, ROW_H = 30, BOX_H = 22, TOP = 50;
+
+  /** Slider plus the value it shows. */
+  class SliderRow {
+    TrackSlider widget;
+    String key;                               // parameter, or null for special sliders
+    String page;
+    int y;
+    double step;
+    float shown;                              // last value set by code or by the user
+  }
+
+  /** Label drawn directly by the window; much cheaper than a widget. */
+  class RowLabel {
+    String page, text;
+    int y;
+  }
+
+  GWindow window;
   final java.util.Random rnd = new java.util.Random();
-  final HashMap<String, Slider> sliders = new HashMap<String, Slider>();
-  final HashMap<String, ScrollableList> lists = new HashMap<String, ScrollableList>();
-  final HashMap<String, Textfield> fields = new HashMap<String, Textfield>();
+  final LinkedHashMap<String, ArrayList<GAbstractControl>> pages = new LinkedHashMap<String, ArrayList<GAbstractControl>>();
+  final ArrayList<GButton> tabs = new ArrayList<GButton>();
+  final ArrayList<String> tabNames = new ArrayList<String>();
+  final ArrayList<Float> tabX = new ArrayList<Float>(), tabW = new ArrayList<Float>();
+  final ArrayList<SliderRow> sliders = new ArrayList<SliderRow>();
+  final ArrayList<RowLabel> labels = new ArrayList<RowLabel>();
+  final HashMap<String, ClickList> lists = new HashMap<String, ClickList>();
+  final HashMap<String, GTextField> fields = new HashMap<String, GTextField>();
   final HashMap<String, String> committed = new HashMap<String, String>();   // last applied field text
-  final Slider[] hsb = new Slider[3];
-  final Slider[][] place = new Slider[2][3];  // [rosette, wheel][x, y, zoom] of the selected element
-  final ScrollableList[] select = new ScrollableList[2];
-  Slider overview;
-  Toggle png, tiff;
-  Button exportButton;
+  final HashMap<String, GButton> buttons = new HashMap<String, GButton>();
+  final SliderRow[] hsb = new SliderRow[3];
+  final SliderRow[][] place = new SliderRow[2][3];  // [rosette, wheel][x, y, zoom] of the selected element
+  final ClickList[] select = new ClickList[2];
+  SliderRow overview;
+  GCheckbox png, tiff;
+  String page = "Composition";
 
-  boolean updating = true;                    // true while widgets are set from code
-  volatile boolean refreshRequested, exportRequested, exportFinished;
+  boolean updating;                           // true while widgets are set from code
+  boolean releaseFocus;
+  volatile boolean refreshRequested = true, exportRequested, exportFinished;
   volatile String status = "Ready";
   volatile float progress;
 
-  public void settings() {
-    size(520, 640);
-  }
-
-  public void setup() {
-    surface.setTitle("PaperBloom controls");
-    frameRate(30);
-    textFont(createFont("SansSerif", 12));
-    cp5 = new ControlP5(this);
-    cp5.setFont(createFont("SansSerif", 12));
-    buildTabs();
+  /** Creates the window; call once from setup(). */
+  void open(PApplet sketch) {
+    G4P.messagesEnabled(false);
+    G4P.setGlobalColorScheme(GCScheme.BLUE_SCHEME);
+    window = GWindow.getWindow(sketch, "PaperBloom controls", 40, 60, WIN_W, WIN_H, JAVA2D);
+    window.noLoop();                          // no drawing while widgets are being created
+    buildPages();
     buildFooter();
-    refresh();
+    showPage(page);
+    window.setActionOnClose(G4P.KEEP_OPEN);
+    window.addDrawHandler(this, "drawWindow");
+    window.addKeyHandler(this, "windowKey");
     studio.setListener(this);
-    cp5.getTab("Composition").bringToFront();
+    window.loop();
   }
 
   // ---- building the window ---------------------------------------------------
 
-  void buildTabs() {
+  void buildPages() {
     LinkedHashMap<String, Integer> rows = new LinkedHashMap<String, Integer>();
-    ArrayList<Object[]> dropdowns = new ArrayList<Object[]>();
     for (Params.Def d : Params.DEFS.values()) {
       if (d.group.equals(Params.HIDDEN)) continue;
       if (!rows.containsKey(d.group)) {
-        // ControlP5 always has a "default" tab, it becomes the first page
-        Tab t = rows.isEmpty() ? cp5.getTab("default") : cp5.addTab(d.group);
-        t.setLabel(d.group);
-        t.setWidth(d.group.length() > 8 ? 92 : 64);
-        t.setHeight(24);
         rows.put(d.group, 0);
+        pages.put(d.group, new ArrayList<GAbstractControl>());
       }
-      String tab = d.group.equals("Print") ? "default" : d.group;
       int row = rows.get(d.group), y = TOP + row * ROW_H;
-      addLabel(d.key, d.label, tab, y);
-      if (d.choices != null) dropdowns.add(new Object[] {d, tab, y});
-      else if (usesField(d)) addField(d, tab, y);
-      else addSlider(d, tab, y);
+      addLabel(d.label, d.group, y);
+      if (d.choices != null) lists.put(d.key, addDropList(d.choices, d.group, y));
+      else if (usesField(d)) addField(d.key, d.max == Params.MAX_SEED, d.group, y);
+      else addSlider(d.key, d.group, y, d.min, d.max, d.def, Params.step(d));
       row++;
-      if (d.key.equals("harmony")) row = addBaseColor(tab, row);
+      if (d.key.equals("harmony")) row = addBaseColor(d.group, row);
       rows.put(d.group, row);
     }
     addViewControls("Composition", rows.get("Composition"));
     addPlacement(0, "Rosette", rows.get("Rosette"));
     addPlacement(1, "Wheel", rows.get("Wheel"));
-    // Dropdowns come last and bottom up, so an open list covers everything below it
-    for (int i = dropdowns.size() - 1; i >= 0; i--) {
-      Object[] o = dropdowns.get(i);
-      addDropdown((Params.Def) o[0], (String) o[1], (Integer) o[2]);
+
+    // Tab widths follow the length of their labels
+    int letters = 0;
+    for (String name : pages.keySet()) letters += name.length() + 5;
+    float x = 8;
+    for (String name : pages.keySet()) {
+      float w = (WIN_W - 16) * (name.length() + 5) / (float) letters;
+      GButton b = new GButton(window, x, 8, w - 4, 24, name);
+      b.addEventHandler(this, "tabEvent");
+      tabs.add(b);
+      tabNames.add(name);
+      tabX.add(x);
+      tabW.add(w - 4);
+      x += w;
     }
-  }
-
-  void addViewControls(String tab, int row) {
-    int y = TOP + row * ROW_H;
-    addLabel("overview", "Overview (preview only)", tab, y);
-    overview = newSlider("overview", tab, y, 1, 4, 1, 2);
-    overview.addListener(new ControlListener() {
-      public void controlEvent(ControlEvent e) {
-        if (updating) return;
-        studio.overview = overview.getValue();
-        studio.changed();
-      }
-    });
-    addButton("placement", "Reset zoom and placement", FIELD_X, y + ROW_H, FIELD_W, tab, new Runnable() {
-      public void run() {
-        synchronized (studio) { studio.params.resetPlacement(); }
-        changedAll();
-      }
-    });
-  }
-
-  /** Position and zoom sliders for one selectable rosette (type 0) or wheel (type 1). */
-  void addPlacement(final int type, String tab, int row) {
-    String[] names = {"Center X (%)", "Center Y (%)", "Zoom"};
-    final String[] suffix = {"X", "Y", "Zoom"};
-    for (int i = 0; i < 3; i++) {
-      final int k = i;
-      int y = TOP + (row + 1 + i) * ROW_H;
-      addLabel("place_" + type + i, names[i], tab, y);
-      place[type][i] = newSlider("place_" + type + i, tab, y, i < 2 ? -200 : 0.2, i < 2 ? 200 : 4, i < 2 ? 0 : 1, i < 2 ? 0 : 2);
-      place[type][i].addListener(new ControlListener() {
-        public void controlEvent(ControlEvent e) {
-          if (updating) return;
-          studio.placementTouched = System.currentTimeMillis();
-          apply(selectedKey(type) + suffix[k], place[type][k].getValue());
-        }
-      });
-    }
-    int y = TOP + row * ROW_H, n = type == 0 ? Params.MAX_ROSETTES : Params.MAX_WHEELS;
-    addLabel("select_" + type, "Move and zoom", tab, y);
-    String[] items = new String[n];
-    for (int i = 0; i < n; i++) items[i] = tab + " " + (i + 1);
-    final ScrollableList l = newDropdown("select_" + type, items, y);
-    l.addListener(new ControlListener() {
-      public void controlEvent(ControlEvent e) {
-        if (updating) return;
-        int i = (int) l.getValue();
-        if (type == 0) studio.selectedRosette = i; else studio.selectedWheel = i;
-        studio.placementTouched = System.currentTimeMillis();
-        refresh();
-      }
-    });
-    l.moveTo(tab);
-    select[type] = l;
-  }
-
-  String selectedKey(int type) {
-    return type == 0 ? Params.rosetteKey(studio.selectedRosette) : Params.wheelKey(studio.selectedWheel);
   }
 
   /** Values that are usually typed get a text field instead of a slider. */
@@ -142,171 +113,148 @@ public class SettingsWindow extends PApplet implements Studio.Listener {
     return d.max == Params.MAX_SEED || d.key.equals("dpi") || d.key.startsWith("custom");
   }
 
-  void addLabel(String id, String text, String tab, int y) {
-    Textlabel l = cp5.addTextlabel("label_" + id);
-    l.setText(text);
-    l.setPosition(LABEL_X, y + 2);
-    l.moveTo(tab);
+  void addLabel(String text, String pageName, int y) {
+    RowLabel l = new RowLabel();
+    l.text = text;
+    l.page = pageName;
+    l.y = y;
+    labels.add(l);
   }
 
-  Slider newSlider(String id, String tab, int y, float lo, float hi, float v, int decimals) {
-    // The prefix prevents ControlP5 from binding widgets to PApplet members by name
-    Slider s = cp5.addSlider("p_" + id);
-    s.setPosition(FIELD_X, y);
-    s.setSize(FIELD_W, BOX_H);
-    s.setRange(lo, hi);
-    s.setValue(v);
-    s.setDecimalPrecision(decimals);
-    s.setCaptionLabel("");
-    s.moveTo(tab);
+  SliderRow addSlider(String key, String pageName, int y, double lo, double hi, double v, double step) {
+    SliderRow s = new SliderRow();
+    s.key = key;
+    s.page = pageName;
+    s.y = y;
+    s.step = step;
+    s.shown = (float) v;
+    s.widget = new TrackSlider(window, FIELD_X, y, SLIDER_W, BOX_H, 10);
+    s.widget.setLimits((float) v, (float) lo, (float) hi);
+    s.widget.setNumberFormat(G4P.DECIMAL, 2);
+    s.widget.setShowValue(false);
+    s.widget.setShowLimits(false);
+    s.widget.setEasing(1);
+    s.widget.addEventHandler(this, "sliderEvent");
+    pages.get(pageName).add(s.widget);
+    sliders.add(s);
     return s;
   }
 
-  void addSlider(final Params.Def d, String tab, int y) {
-    final Slider s = newSlider(d.key, tab, y, (float) d.min, (float) d.max, (float) d.def, Params.step(d) == 1 ? 0 : 2);
-    s.addListener(new ControlListener() {
-      public void controlEvent(ControlEvent e) {
-        if (!updating) apply(d.key, s.getValue());
-      }
-    });
-    sliders.put(d.key, s);
+  void addField(String key, boolean seed, String pageName, int y) {
+    GTextField f = new GTextField(window, FIELD_X, y, seed ? FIELD_W - 82 : FIELD_W, BOX_H);
+    f.addEventHandler(this, "fieldEvent");
+    pages.get(pageName).add(f);
+    fields.put(key, f);
+    if (seed) pages.get(pageName).add(addButton("new_" + key, "New", FIELD_X + FIELD_W - 74, y, 74));
   }
 
-  void addField(final Params.Def d, String tab, int y) {
-    boolean seed = d.max == Params.MAX_SEED;
-    Textfield f = cp5.addTextfield("p_" + d.key);
-    f.setPosition(FIELD_X, y);
-    f.setSize(seed ? FIELD_W - 80 : FIELD_W, BOX_H);
-    f.setAutoClear(false);
-    f.setCaptionLabel("");
-    f.moveTo(tab);
-    fields.put(d.key, f);
-    if (seed) addButton("new_" + d.key, "New", FIELD_X + FIELD_W - 72, y, 72, tab, new Runnable() {
-      public void run() {
-        applySeed(d.key, rnd.nextInt(Params.MAX_SEED + 1));
-        refresh();
-      }
-    });
-  }
-
-  ScrollableList newDropdown(String id, String[] items, int y) {
-    ScrollableList l = cp5.addScrollableList("p_" + id);
-    l.setPosition(FIELD_X, y);
-    l.setBarHeight(BOX_H);
-    l.setItemHeight(BOX_H);
-    l.setSize(FIELD_W, BOX_H * (items.length + 1));
-    l.setType(ScrollableList.DROPDOWN);
-    l.setItems(items);
-    l.close();
+  ClickList addDropList(String[] items, String pageName, int y) {
+    // The height covers the closed row plus all entries, so no scroll bar is needed.
+    // G4P always reserves room for at least three entries.
+    int rows = Math.max(3, items.length);
+    ClickList l = new ClickList(window, FIELD_X, y, FIELD_W, BOX_H * (rows + 1), rows, 20);
+    l.setItems(items, 0);
+    l.addEventHandler(this, "listEvent");
+    pages.get(pageName).add(l);
     return l;
   }
 
-  void addDropdown(final Params.Def d, String tab, int y) {
-    final ScrollableList l = newDropdown(d.key, d.choices, y);
-    l.addListener(new ControlListener() {
-      public void controlEvent(ControlEvent e) {
-        if (updating) return;
-        apply(d.key, l.getValue());
-        // Choosing a harmony only makes sense for generated palettes
-        if (d.key.equals("harmony")) useGeneratedPalette();
-      }
-    });
-    l.moveTo(tab);
-    lists.put(d.key, l);
+  GButton addButton(String id, String text, float x, float y, float w) {
+    GButton b = new GButton(window, x, y, w, BOX_H + 2, text);
+    b.addEventHandler(this, "buttonEvent");
+    buttons.put(id, b);
+    return b;
   }
 
   /** Hex field plus HSB sliders for the base color; returns the next free row. */
-  int addBaseColor(String tab, int row) {
+  int addBaseColor(String pageName, int row) {
     int y = TOP + row * ROW_H;
-    addLabel("base_hex", "Base color (hex)", tab, y);
-    Textfield f = cp5.addTextfield("p_baseColor");
-    f.setPosition(FIELD_X, y);
-    f.setSize(FIELD_W, BOX_H);
-    f.setAutoClear(false);
-    f.setCaptionLabel("");
-    f.moveTo(tab);
-    fields.put("baseColor", f);
+    addLabel("Base color (hex)", pageName, y);
+    addField("baseColor", false, pageName, y);
     String[] names = {"Base hue", "Base saturation", "Base brightness"};
     for (int i = 0; i < 3; i++) {
       y = TOP + (row + 1 + i) * ROW_H;
-      addLabel("base_" + i, names[i], tab, y);
-      hsb[i] = newSlider("base_" + i, tab, y, 0, i == 0 ? 360 : 100, 50, 0);
-      hsb[i].addListener(new ControlListener() {
-        public void controlEvent(ControlEvent e) {
-          if (updating) return;
-          int c = java.awt.Color.HSBtoRGB(hsb[0].getValue() / 360, hsb[1].getValue() / 100, hsb[2].getValue() / 100);
-          setBaseColor(c & 0xFFFFFF, false);
-        }
-      });
+      addLabel(names[i], pageName, y);
+      hsb[i] = addSlider(null, pageName, y, 0, i == 0 ? 360 : 100, 50, 1);
     }
     return row + 4;
   }
 
-  Button addButton(String id, String text, int x, int y, int w, String tab, final Runnable action) {
-    Button b = cp5.addButton("b_" + id);
-    b.setPosition(x, y);
-    b.setSize(w, BOX_H);
-    b.setCaptionLabel(text);
-    b.addListener(new ControlListener() {
-      public void controlEvent(ControlEvent e) {
-        if (!updating) action.run();
-      }
-    });
-    b.moveTo(tab);
-    return b;
+  void addViewControls(String pageName, int row) {
+    int y = TOP + row * ROW_H;
+    addLabel("Overview (preview only)", pageName, y);
+    overview = addSlider(null, pageName, y, 1, 4, 1, 0.01);
+    pages.get(pageName).add(addButton("placement", "Reset zoom and placement", FIELD_X, y + ROW_H, FIELD_W));
   }
 
-  Toggle addCheck(String text, int x, int y) {
-    Toggle t = cp5.addToggle("t_" + text);
-    t.setPosition(x, y);
-    t.setSize(BOX_H, BOX_H);
-    t.setCaptionLabel("");
-    t.setState(true);
-    t.moveTo("global");
-    return t;
+  /** Position and zoom sliders for one selectable rosette (type 0) or wheel (type 1). */
+  void addPlacement(int type, String pageName, int row) {
+    int y = TOP + row * ROW_H;
+    String[] items = new String[type == 0 ? Params.MAX_ROSETTES : Params.MAX_WHEELS];
+    for (int i = 0; i < items.length; i++) items[i] = pageName + " " + (i + 1);
+    addLabel("Move and zoom", pageName, y);
+    select[type] = addDropList(items, pageName, y);
+    String[] names = {"Center X (%)", "Center Y (%)", "Zoom"};
+    for (int i = 0; i < 3; i++) {
+      y = TOP + (row + 1 + i) * ROW_H;
+      addLabel(names[i], pageName, y);
+      place[type][i] = i < 2 ? addSlider(null, pageName, y, -200, 200, 0, 1) : addSlider(null, pageName, y, 0.2, 4, 1, 0.01);
+    }
   }
 
-  /** The "global" tab stays visible on every page. */
   void buildFooter() {
-    int y = height - 88;
-    addButton("randomize", "Randomize style", 14, y, 156, "global", new Runnable() {
-      public void run() {
-        synchronized (studio) { studio.params.randomizeStyle(rnd); }
-        changedAll();
-      }
-    });
-    addButton("reset", "Reset", 180, y, 156, "global", new Runnable() {
-      public void run() {
-        synchronized (studio) { studio.params.reset(); }
-        changedAll();
-      }
-    });
-    addButton("load", "Load JSON", 346, y, 156, "global", new Runnable() {
-      public void run() { selectInput("Load a JSON sidecar", "jsonSelected"); }
-    });
-    y += 28;
-    png = addCheck("PNG", 14, y);
-    tiff = addCheck("TIFF", 80, y);
-    addButton("folder", "Folder", 180, y, 156, "global", new Runnable() {
-      public void run() { selectFolder("Export folder", "folderSelected"); }
-    });
-    exportButton = addButton("export", "Export", 346, y, 156, "global", new Runnable() {
-      public void run() { toggleExport(); }
-    });
+    int y = WIN_H - 92, w = 170;
+    addButton("randomize", "Randomize style", 16, y, w);
+    addButton("reset", "Reset", 194, y, w);
+    addButton("load", "Load JSON", 372, y, w);
+    y += 30;
+    png = new GCheckbox(window, 16, y, 76, BOX_H, "PNG");
+    tiff = new GCheckbox(window, 96, y, 76, BOX_H, "TIFF");
+    png.setSelected(true);
+    tiff.setSelected(true);
+    png.addEventHandler(this, "checkEvent");
+    tiff.addEventHandler(this, "checkEvent");
+    addButton("folder", "Folder", 194, y, w);
+    addButton("export", "Export", 372, y, w);
+  }
+
+  void showPage(String name) {
+    page = name;
+    for (String p : pages.keySet())
+      for (GAbstractControl c : pages.get(p)) c.setVisible(p.equals(name));
   }
 
   // ---- drawing ---------------------------------------------------------------
 
-  public void draw() {
-    if (refreshRequested) { refreshRequested = false; refresh(); }
+  /** Runs in the control window's thread, before G4P draws the widgets. */
+  public void drawWindow(PApplet app, GWinData data) {
+    if (refreshRequested) { refreshRequested = false; refresh(true); }
     if (exportRequested) { exportRequested = false; toggleExport(); }
-    if (exportFinished) { exportFinished = false; exportButton.setCaptionLabel("Export"); }
+    if (exportFinished) { exportFinished = false; buttons.get("export").setText("Export"); }
+    if (releaseFocus) {
+      releaseFocus = false;
+      for (GTextField f : fields.values()) if (f.hasFocus()) f.setFocus(false);
+    }
     commitFields();
 
-    background(38);
-    int y = height - 148;
-    stroke(80);
-    line(0, y, width, y);
+    app.background(236, 239, 245);
+    app.textSize(13);
+    app.textAlign(LEFT, CENTER);
+    app.noStroke();
+    for (int i = 0; i < tabNames.size(); i++) {   // underline of the active tab
+      app.fill(tabNames.get(i).equals(page) ? 0xFF1E4FA0 : 0xFFC9D2E4);
+      app.rect(tabX.get(i), 34, tabW.get(i), 4);
+    }
+    app.fill(30);
+    for (RowLabel l : labels) if (l.page.equals(page)) app.text(l.text, LABEL_X, l.y + BOX_H / 2 - 1);
+    app.textAlign(RIGHT, CENTER);
+    for (SliderRow s : sliders) {
+      if (!s.page.equals(page)) continue;
+      String t = s.step == 1 ? "" + Math.round(s.shown) : String.format("%.2f", s.shown);
+      app.text(t, FIELD_X + FIELD_W, s.y + BOX_H / 2 - 1);
+    }
+
+    // Footer: size, current palette, progress
     double[] mm;
     int[] px;
     int[] swatches;
@@ -315,53 +263,132 @@ public class SettingsWindow extends PApplet implements Studio.Listener {
       px = studio.params.sizePx();
       swatches = new Palette(studio.params).colors;
     }
-    noStroke();
-    fill(225);
-    textAlign(LEFT, BASELINE);
-    text(nf(mm[0]) + " x " + nf(mm[1]) + " mm  =  " + px[0] + " x " + px[1] + " px, sRGB", 14, y + 22);
-    for (int i = 0; i < 6; i++) {
-      fill(0xFF000000 | swatches[i]);
-      rect(14 + i * 82, y + 32, 78, 18);
+    int y = WIN_H - 154;
+    app.fill(190, 198, 214);
+    app.rect(0, y, WIN_W, 1);
+    app.fill(30);
+    app.textAlign(LEFT, CENTER);
+    app.text(whole(mm[0]) + " x " + whole(mm[1]) + " mm  =  " + px[0] + " x " + px[1] + " px, sRGB", 16, y + 15);
+    float sw = (WIN_W - 32) / 6.0;
+    for (int k = 0; k < 6; k++) {
+      app.fill(0xFF000000 | swatches[k]);
+      app.rect(16 + k * sw, y + 32, sw - 4, 20);
     }
-    fill(225);
-    text("PNG", 40, height - 46);
-    text("TIFF", 106, height - 46);
-
-    // Progress bar with status text
-    fill(60);
-    rect(14, height - 28, width - 28, 18);
-    fill(0, 116, 217);
-    rect(14, height - 28, (width - 28) * progress, 18);
-    fill(255);
-    text(status, 20, height - 15);
+    app.fill(205, 212, 226);
+    app.rect(16, WIN_H - 28, WIN_W - 32, 20);
+    app.fill(120, 165, 230);
+    app.rect(16, WIN_H - 28, (WIN_W - 32) * progress, 20);
+    app.fill(20);
+    app.text(status, 22, WIN_H - 19);
   }
 
-  String nf(double v) {
-    return String.format("%.0f", v);
+  String whole(double v) {
+    return "" + Math.round(v);
+  }
+
+  // ---- G4P event handlers --------------------------------------------------------
+
+  public void tabEvent(GButton b, GEvent e) {
+    if (e == GEvent.CLICKED) showPage(tabNames.get(tabs.indexOf(b)));
+  }
+
+  public void sliderEvent(TrackSlider w, GEvent e) {
+    SliderRow s = null;
+    for (SliderRow r : sliders) if (r.widget == w) s = r;
+    if (s == null) return;
+    // G4P also reports values set from code, one frame later. Those match "shown";
+    // writing them back would round values that were set with the mouse in the preview.
+    float v = w.getValueF();
+    if (Math.abs(v - s.shown) < s.step * 0.05 || Math.rint(v / s.step) == Math.rint(s.shown / s.step)) return;
+    s.shown = v;
+    if (s.key != null) { apply(s.key, v); return; }
+    if (s == overview) {
+      studio.overview = v;
+      studio.changed();
+      return;
+    }
+    for (int i = 0; i < 3; i++) {
+      if (s == hsb[i]) {
+        int c = java.awt.Color.HSBtoRGB(hsb[0].shown / 360, hsb[1].shown / 100, hsb[2].shown / 100);
+        setBaseColor(c & 0xFFFFFF, false);
+        return;
+      }
+      for (int type = 0; type < 2; type++) if (s == place[type][i]) {
+        String[] suffix = {"X", "Y", "Zoom"};
+        studio.placementTouched = System.currentTimeMillis();
+        apply(selectedKey(type) + suffix[i], v);
+        return;
+      }
+    }
+  }
+
+  public void listEvent(ClickList l, GEvent e) {
+    if (updating) return;
+    int index = l.getSelectedIndex();
+    for (int type = 0; type < 2; type++) if (l == select[type]) {
+      if (type == 0) studio.selectedRosette = index; else studio.selectedWheel = index;
+      studio.placementTouched = System.currentTimeMillis();
+      refreshRequested = true;
+      return;
+    }
+    for (String key : lists.keySet()) if (lists.get(key) == l) {
+      apply(key, index);
+      // Choosing a harmony only makes sense for generated palettes
+      if (key.equals("harmony")) {
+        synchronized (studio) { studio.params.set("palette", Palette.names().length - 1); }
+        changedAll();
+      }
+      return;
+    }
+  }
+
+  public void fieldEvent(GTextField f, GEvent e) {
+    // Enter commits: the field is released in the next frame, never while G4P handles the key
+    if (e == GEvent.ENTERED) releaseFocus = true;
+  }
+
+  public void checkEvent(GCheckbox c, GEvent e) {
+  }
+
+  public void buttonEvent(GButton b, GEvent e) {
+    if (e != GEvent.CLICKED) return;
+    String id = "";
+    for (String k : buttons.keySet()) if (buttons.get(k) == b) id = k;
+    if (id.equals("export")) toggleExport();
+    else if (id.equals("load")) selectInput("Load a JSON sidecar", "jsonSelected", null, this);
+    else if (id.equals("folder")) selectFolder("Export folder", "folderSelected", null, this);
+    else {
+      synchronized (studio) {
+        if (id.equals("randomize")) studio.params.randomizeStyle(rnd);
+        else if (id.equals("reset")) studio.params.reset();
+        else if (id.equals("placement")) studio.params.resetPlacement();
+        else if (id.equals("new_seed")) studio.params.newComposition(rnd.nextInt(Params.MAX_SEED + 1));
+        else if (id.equals("new_colorSeed")) studio.params.set("colorSeed", rnd.nextInt(Params.MAX_SEED + 1));
+      }
+      changedAll();
+    }
+  }
+
+  /** ESC would close the window. */
+  public void windowKey(PApplet app, GWinData data, processing.event.KeyEvent e) {
+    if (app.key == ESC) app.key = 0;
   }
 
   // ---- behaviour ---------------------------------------------------------------
+
+  String selectedKey(int type) {
+    return type == 0 ? Params.rosetteKey(studio.selectedRosette) : Params.wheelKey(studio.selectedWheel);
+  }
 
   void apply(String key, double v) {
     synchronized (studio) { studio.params.setStepped(key, v); }
     studio.changed();
   }
 
-  /** A new composition seed starts without manual placement. */
-  void applySeed(String key, int v) {
-    if (!key.equals("seed")) { apply(key, v); return; }
-    synchronized (studio) { studio.params.newComposition(v); }
-    studio.changed();
-  }
-
+  /** Widgets follow in the next frame. */
   void changedAll() {
     studio.changed();
-    refresh();
-  }
-
-  void useGeneratedPalette() {
-    synchronized (studio) { studio.params.set("palette", Palette.names().length - 1); }
-    changedAll();
+    refreshRequested = true;
   }
 
   /** Any change of the base color also switches to the generated palette. */
@@ -374,48 +401,34 @@ public class SettingsWindow extends PApplet implements Studio.Listener {
     refresh(updateSliders);
   }
 
-  /** Applies edited text fields once they lose focus; Enter commits right away. */
+  /** Applies edited text fields once they lose focus. */
   void commitFields() {
     for (String key : fields.keySet()) {
-      Textfield f = fields.get(key);
+      GTextField f = fields.get(key);
       String t = f.getText().trim();
-      if (!f.isFocus() && !t.equals(committed.get(key))) { commit(key, t); return; }
+      if (!f.hasFocus() && committed.containsKey(key) && !t.equals(committed.get(key))) {
+        commit(key, t);
+        return;
+      }
     }
   }
 
   void commit(String key, String t) {
     if (key.equals("baseColor")) {
       String h = t.startsWith("#") ? t.substring(1) : t;
-      if (h.matches("[0-9a-fA-F]{6}")) setBaseColor(Integer.parseInt(h, 16), true);
-      else refresh();                         // invalid input: restore the old text
-      return;
-    }
-    try {
-      double v = Double.parseDouble(t.replace(',', '.'));
-      if (key.equals("seed")) {
-        applySeed(key, (int) Math.rint(v));
-        refresh();
-        return;
+      if (h.matches("[0-9a-fA-F]{6}")) { setBaseColor(Integer.parseInt(h, 16), true); return; }
+      status = "Not a hex color: " + t;
+    } else {
+      try {
+        double v = Double.parseDouble(t.replace(',', '.'));
+        if (key.equals("seed")) {               // a new composition starts without manual placement
+          synchronized (studio) { studio.params.newComposition((int) Math.rint(v)); }
+          changedAll();
+        } else apply(key, v);
       }
-      apply(key, v);
+      catch (NumberFormatException e) { status = "Not a number: " + t; }
     }
-    catch (NumberFormatException e) { status = "Not a number: " + t; }
     synchronized (studio) { showField(key, studio.params); }
-  }
-
-  public void keyPressed() {
-    if (key != ENTER && key != RETURN) return;
-    for (Textfield f : fields.values()) if (f.isFocus()) f.setFocus(false);
-  }
-
-  void refresh() { refresh(true); }
-
-  /** Shows the current, validated value in a text field. */
-  void showField(String key, Params p) {
-    String t = key.equals("baseColor") ? Palette.hex(p.baseColor)
-      : Params.DEFS.get(key).integer ? "" + p.i(key) : nf(p.get(key));
-    fields.get(key).setText(t);
-    committed.put(key, t);
   }
 
   /** Copies all parameter values into the widgets. */
@@ -423,45 +436,56 @@ public class SettingsWindow extends PApplet implements Studio.Listener {
     Params p;
     synchronized (studio) { p = new Params(studio.params); }
     updating = true;
-    for (String k : sliders.keySet()) sliders.get(k).setValue(p.f(k));
-    for (String k : lists.keySet()) {
-      ScrollableList l = lists.get(k);
-      l.setValue(p.i(k));
-      l.setCaptionLabel(p.choice(k));
-    }
+    for (SliderRow s : sliders) if (s.key != null) show(s, p.f(s.key));
+    for (String k : lists.keySet()) lists.get(k).setSelected(p.i(k));
     for (String k : fields.keySet()) showField(k, p);
     for (int t = 0; t < 2; t++) {
-      int i = t == 0 ? studio.selectedRosette : studio.selectedWheel;
-      select[t].setValue(i);
-      select[t].setCaptionLabel((t == 0 ? "Rosette " : "Wheel ") + (i + 1));
-      String k = selectedKey(t);
-      place[t][0].setValue(p.f(k + "X"));
-      place[t][1].setValue(p.f(k + "Y"));
-      place[t][2].setValue(p.f(k + "Zoom"));
+      select[t].setSelected(t == 0 ? studio.selectedRosette : studio.selectedWheel);
+      show(place[t][0], p.f(selectedKey(t) + "X"));
+      show(place[t][1], p.f(selectedKey(t) + "Y"));
+      show(place[t][2], p.f(selectedKey(t) + "Zoom"));
     }
-    overview.setValue(studio.overview);
+    show(overview, studio.overview);
     if (updateHsb) {
       int c = p.baseColor;
       float[] v = java.awt.Color.RGBtoHSB(c >> 16 & 255, c >> 8 & 255, c & 255, null);
-      for (int i = 0; i < 3; i++) hsb[i].setValue(round(v[i] * (i == 0 ? 360 : 100)));
+      for (int i = 0; i < 3; i++) show(hsb[i], v[i] * (i == 0 ? 360 : 100));
     }
     updating = false;
   }
 
+  void show(SliderRow s, float v) {
+    if (s.shown == v) return;
+    s.shown = v;
+    s.widget.setValue(v);
+  }
+
+  /** Shows the current, validated value in a text field. */
+  void showField(String key, Params p) {
+    String t = key.equals("baseColor") ? Palette.hex(p.baseColor)
+      : Params.DEFS.get(key).integer ? "" + p.i(key) : whole(p.get(key));
+    GTextField f = fields.get(key);
+    if (!t.equals(f.getText())) {
+      if (f.hasFocus()) f.setFocus(false);    // G4P fails when the text of an active field changes
+      f.setText(t);
+    }
+    committed.put(key, t);
+  }
+
   void toggleExport() {
     if (studio.isExporting()) { studio.cancelExport(); return; }
-    if (!png.getState() && !tiff.getState()) { status = "Select PNG and/or TIFF first"; return; }
-    exportButton.setCaptionLabel("Cancel");
+    if (!png.isSelected() && !tiff.isSelected()) { status = "Select PNG and/or TIFF first"; return; }
+    buttons.get("export").setText("Cancel");
     progress = 0;
     status = "Rendering...";
-    studio.startExport(png.getState(), tiff.getState());
+    studio.startExport(png.isSelected(), tiff.isSelected());
   }
 
   // ---- calls from other threads ---------------------------------------------------
 
   void requestRefresh() { refreshRequested = true; }
   void requestExport() { exportRequested = true; }
-  void reveal() { surface.setVisible(true); }
+  void reveal() { window.setVisible(true); }
 
   public void exportProgress(double f, String msg) {
     progress = (float) f;
@@ -489,7 +513,4 @@ public class SettingsWindow extends PApplet implements Studio.Listener {
     studio.folder = f;
     status = "Folder: " + f.getName();
   }
-
-  /** Closing this window (or pressing ESC here) hides it; the sketch keeps running. */
-  public void exit() { surface.setVisible(false); }
 }
