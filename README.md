@@ -1,8 +1,8 @@
 # PaperBloom
 
-Generative paper relief for fine art prints. Processing 4 (Java mode) plus the ControlP5 library.
+Generative paper relief for fine art prints. Processing 4 (Java mode) plus the G4P library.
 
-1. Install ControlP5: Sketch > Import Library > Manage Libraries, search for `ControlP5`.
+1. Install G4P: Sketch > Import Library > Manage Libraries, search for `G4P`.
 2. Keep all files in a folder named `PaperBloom` and open `PaperBloom.pde`.
 3. Run the sketch. Preview and controls open in two windows.
 4. Choose PNG and/or TIFF and press **Export**. Files go to `output/` unless you pick another folder.
@@ -17,7 +17,7 @@ preview; the white frame marks the printed page. A new composition seed clears m
 
 Each export writes a JSON sidecar with all parameters, output data and the resolved colors.
 Seeds, dpi and custom sizes are text fields; they apply on Enter or when the field loses focus.
-Closing the control window only hides it.
+The control window stays open as long as the sketch runs.
 
 **Load JSON** restores the exact picture. Because it is computed per sample, the motif is
 identical at every resolution; the memory needed for an export does not depend on the page height.
@@ -31,7 +31,7 @@ identical at every resolution; the memory needed for an export does not depend o
 | `Rosette.java`, `Wheel.java`, `Ribbon.java`, `Arc.java` | Picture elements |
 | `Renderer.java` | Multi-threaded rendering, PNG and TIFF writers |
 | `Studio.java` | Preview thread, export, JSON sidecar |
-| `Controls.pde` | ControlP5 control window |
+| `Controls.pde` | G4P control window |
 
 ## License
 

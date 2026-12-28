@@ -1,8 +1,8 @@
 /**
  * PaperBloom - generative paper relief for fine art printing
  *
- * Requires Processing 4 (Java mode) and the ControlP5 library
- * (Sketch > Import Library > Manage Libraries > "ControlP5").
+ * Requires Processing 4 (Java mode) and the G4P library
+ * (Sketch > Import Library > Manage Libraries > "G4P").
  * The controls live in a separate window; this window shows the live preview.
  *
  * Keys:  n  new composition     r  randomize style     c  new color seed
@@ -13,8 +13,6 @@
  *        right button anywhere) to shift the picture, wheel to zoom,
  *        Shift + wheel to zoom the element below the pointer.
  */
-import controlP5.*;
-
 Studio studio;
 SettingsWindow settingsWindow;
 Studio.Frame shown;
@@ -32,7 +30,7 @@ void setup() {
   frameRate(30);
   studio = new Studio(new File(sketchPath("output")));
   settingsWindow = new SettingsWindow();
-  PApplet.runSketch(new String[] {"PaperBloom controls"}, settingsWindow);
+  settingsWindow.open(this);
 }
 
 void draw() {

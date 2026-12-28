@@ -190,7 +190,7 @@ public class Renderer {
       this.bits = bits;
       int bytes = bits / 8, rowBytes = w * 3 * bytes;
       line = new byte[rowBytes];
-      byte[] icc = srgbProfile(), soft = "PaperBloom v1.1\0".getBytes("US-ASCII");
+      byte[] icc = srgbProfile(), soft = "PaperBloom v1.2\0".getBytes("US-ASCII");
       int tags = 15, rps = 32, strips = (h + rps - 1) / rps;
       int ext = 8 + 2 + tags * 12 + 4;                // extra data follows the directory
       int pBits = ext, pRes = pBits + 6, pSoft = pRes + 8, pIcc = pSoft + soft.length;
