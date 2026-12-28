@@ -3,6 +3,9 @@
  * registry in Params.java. ControlP5 is not thread safe, so widgets are only
  * touched from this window's own draw loop; other threads set request flags.
  */
+ 
+ import java.util.LinkedHashMap;
+ 
 public class SettingsWindow extends PApplet implements Studio.Listener {
   static final int LABEL_X = 14, FIELD_X = 210, FIELD_W = 290, ROW_H = 30, BOX_H = 20, TOP = 46;
 
